@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cart — BookHive</title>
+  <link rel="stylesheet" href="/src/style.css"/>
+</head>
+<body>
+<div id="main-navbar"></div>
+<div style="padding-top:var(--nav-h)">
+  <section class="page-hero"><div class="container"><h1>Your Cart</h1><p>Review your selections and checkout securely</p></div></section>
+  <div class="container">
+    <div class="cart-layout" style="padding:2rem 0">
+      <div>
+        <div class="card">
+          <div class="card-header"><p class="card-title"><i class="ti ti-shopping-cart"></i> Cart Items</p></div>
+          <div id="cart-items-list"><div class="empty-state"><i class="ti ti-shopping-cart"></i><p>Your cart is empty</p></div></div>
+        </div>
+      </div>
+      <div>
+        <div class="card" style="position:sticky;top:calc(var(--nav-h) + 1rem)">
+          <div class="card-header"><p class="card-title">Order Summary</p></div>
+          <div id="order-summary">
+            <div class="order-summary-row"><span>Subtotal</span><span id="subtotal">MWK 0</span></div>
+            <div class="order-summary-row">
+              <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
+                <input type="checkbox" id="donate-toggle" style="accent-color:var(--sky-dark)"/>
+                <span style="font-size:0.9rem">Add MWK 500 donation</span>
+              </label>
+              <span style="color:var(--sky-dark);font-weight:700">+500</span>
+            </div>
+            <div class="order-summary-row total"><strong>Total</strong><strong id="total" style="color:var(--sky-dark)">MWK 0</strong></div>
+          </div>
+          <button class="btn btn-primary btn-full btn-lg" style="margin-top:1.25rem" onclick="checkout()" id="checkout-btn">
+            <i class="ti ti-credit-card"></i> Checkout
+          </button>
+          <a href="/shop.html" class="btn btn-ghost btn-full" style="margin-top:0.5rem">
+            <i class="ti ti-arrow-left"></i> Continue Shopping
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="main-footer"></div>
+<div id="bottom-nav"></div>
+<script src="https://in.paychangu.com/js/popup.js"></script>
+<script type="module">
+import { renderNavbar, renderFooter, renderBottomNav } from "/src/js/navbar.js";
+import { getCart, removeFromCart, getCartTotal, clearCart, showToast } from "/src/js/cart.js";
+import { formatPrice } from "/src/js/utils.js";
+import { supabase, PAYCHANGU_KEY, SUCCESS_URL, PLATFORM_COMMISSION } from "/src/js/supabase.js";
+import { getUser } from "/src/js/auth.js";
+
+renderNavbar("cart"); renderFooter(); renderBottomNav("cart");
+
+function renderCart() {
+  const cart = getCart();
+  const list = document.getElementById("cart-items-list");
+  const donateTgl = document.getElementById("donate-toggle");
+  const donation = donateTgl.checked ? 500 : 0;
+  const subtotal = getCartTotal();
+  const total = subtotal + donation;
+  document.getElementById("subtotal").textContent = formatPrice(subtotal);
+  document.getElementById("total").textContent = formatPrice(total);
+  if (!cart.length) {
+    list.innerHTML = '<div class="empty-state"><i class="ti ti-shopping-cart"></i><p>Your cart is empty</p><a href="/shop.html" class="btn btn-primary" style="margin-top:1rem">Browse Books</a></div>';
+    return;
+  }
+  list.innerHTML = cart.map(item => `
+    <div class="cart-item">
+      <img src="${item.cover_url||'https://placehold.co/64x88/e0f2fe/38bdf8?text=Book'}" class="cart-item-thumb" alt="${item.title}"/>
+      <div class="cart-item-info">
+        <p class="cart-item-title">${item.title}</p>
+        <p class="cart-item-author">${item.author||''}</p>
+        <span class="badge badge-info" style="margin-bottom:0.4rem">${item.format||'digital'}</span>
+        <p class="cart-item-price">${formatPrice(item.price)}</p>
+      </div>
+      <button class="btn btn-ghost btn-icon" onclick="removeItem('${item.id}')" title="Remove">
+        <i class="ti ti-trash" style="color:#ef4444"></i>
+      </button>
+    </div>
+  `).join("");
+}
+
+document.getElementById("donate-toggle").addEventListener("change", renderCart);
+renderCart();
+
+window.removeItem = (id) => { removeFromCart(id); renderCart(); showToast("Removed from cart","info"); };
+
+window.checkout = async () => {
+  const cart = getCart();
+  if (!cart.length) { showToast("Your cart is empty","error"); return; }
+  const user = await getUser();
+  if (!user) { window.location.href = "/auth.html"; return; }
+  const donateTgl = document.getElementById("donate-toggle");
+  const donation = donateTgl.checked ? 500 : 0;
+  const subtotal = getCartTotal();
+  const total = subtotal + donation;
+  const platformFee = Math.round(subtotal * PLATFORM_COMMISSION);
+  const ref = "BH-" + Date.now();
+  document.getElementById("checkout-btn").disabled = true;
+  document.getElementById("checkout-btn").innerHTML = '<i class="ti ti-loader"></i> Processing…';
+  try {
+    const { data: order, error } = await supabase.from("orders").insert({
+      buyer_id: user.id, total_amount: total, platform_fee: platformFee, status: "pending", payment_reference: ref
+    }).select().single();
+    if (error) throw error;
+    const items = cart.map(item => ({
+      order_id: order.id, book_id: item.id, seller_id: item.seller_id,
+      price: item.price, commission_amount: Math.round(item.price * PLATFORM_COMMISSION), format: item.format||'digital'
+    }));
+    await supabase.from("order_items").insert(items);
+    if (donation > 0) {
+      await supabase.from("donations").insert({ donor_name: user.full_name||'Anonymous', amount: donation, payment_reference: ref });
+    }
+    PaychanguCheckout({
+      public_key: PAYCHANGU_KEY,
+      tx_ref: ref,
+      amount: total,
+      currency: "MWK",
+      callback_url: SUCCESS_URL + "?ref=" + ref,
+      return_url: SUCCESS_URL + "?ref=" + ref,
+      customer: { email: user.email, first_name: user.full_name?.split(" ")[0]||"", last_name: user.full_name?.split(" ").slice(1).join(" ")||"" },
+      customization: { title: "BookHive Order", description: `Order #${ref}` }
+    });
+    clearCart();
+  } catch(e) {
+    showToast("Payment failed: " + e.message,"error");
+    document.getElementById("checkout-btn").disabled = false;
+    document.getElementById("checkout-btn").innerHTML = '<i class="ti ti-credit-card"></i> Checkout';
+  }
+};
+</script>
+</body>
+</html>

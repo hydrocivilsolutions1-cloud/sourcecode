@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Order Confirmed — BookHive</title>
+  <link rel="stylesheet" href="/src/style.css"/>
+</head>
+<body style="background:var(--sky-faint)">
+<div id="main-navbar"></div>
+<div style="padding-top:var(--nav-h);min-height:80vh;display:flex;align-items:center">
+  <div class="container" style="text-align:center;padding:3rem 0">
+    <div class="success-icon"><i class="ti ti-check"></i></div>
+    <h1 id="success-title">Thank you!</h1>
+    <p id="success-msg" style="color:var(--gray-500);max-width:480px;margin:0.75rem auto 2rem;font-size:1rem"></p>
+
+    <div id="order-actions" style="display:flex;flex-direction:column;align-items:center;gap:0.75rem;max-width:360px;margin:0 auto">
+      <a href="/dashboard.html" class="btn btn-primary btn-full"><i class="ti ti-layout-dashboard"></i> Go to Dashboard</a>
+      <a href="/shop.html" class="btn btn-outline btn-full"><i class="ti ti-books"></i> Browse More Books</a>
+    </div>
+
+    <div id="physical-note" style="display:none;margin-top:2rem">
+      <div class="card" style="max-width:440px;margin:0 auto">
+        <div class="card-header"><p class="card-title"><i class="ti ti-package"></i> Physical Book Delivery</p></div>
+        <p style="font-size:0.9rem;color:var(--gray-600);margin-bottom:1rem">Your physical books will be delivered. Contact us on WhatsApp to confirm delivery details.</p>
+        <a href="https://wa.me/265887942211?text=I just placed an order on BookHive and need delivery info" target="_blank" class="btn btn-success btn-full">
+          <i class="ti ti-brand-whatsapp"></i> Contact on WhatsApp
+        </a>
+      </div>
+    </div>
+
+    <div class="card" style="max-width:440px;margin:2rem auto 0;background:linear-gradient(135deg,var(--sky),var(--sky-dark));border:none">
+      <p style="color:white;font-family:var(--font-heading);font-weight:700;margin-bottom:0.4rem"><i class="ti ti-heart"></i> Support Reading Culture</p>
+      <p style="color:rgba(255,255,255,0.85);font-size:0.88rem;margin-bottom:1rem">Consider donating to help provide books to schools across Malawi.</p>
+      <a href="/donate.html" class="btn btn-white btn-full">Donate</a>
+    </div>
+  </div>
+</div>
+<div id="main-footer"></div>
+<div id="bottom-nav"></div>
+<script type="module">
+import { renderNavbar, renderFooter, renderBottomNav } from "/src/js/navbar.js";
+import { supabase } from "/src/js/supabase.js";
+renderNavbar(); renderFooter(); renderBottomNav();
+
+const params = new URLSearchParams(window.location.search);
+const ref = params.get("ref");
+const type = params.get("type");
+
+if (type === "donation") {
+  document.getElementById("success-title").textContent = "Donation Received!";
+  document.getElementById("success-msg").textContent = "Thank you for your generous donation. Your contribution will help provide books to communities across Malawi.";
+} else {
+  document.getElementById("success-title").textContent = "Order Confirmed!";
+  document.getElementById("success-msg").textContent = `Your order has been placed successfully. Reference: ${ref||"—"}`;
+  if (ref) {
+    // Mark order as completed and check for physical books
+    await supabase.from("orders").update({status:"completed"}).eq("payment_reference",ref);
+    const {data:items} = await supabase.from("order_items").select("*,books(format,title,pdf_url)").eq("order_id", (await supabase.from("orders").select("id").eq("payment_reference",ref).single()).data?.id);
+    if (items && items.some(i => i.books?.format === "physical" || i.books?.format === "both")) {
+      document.getElementById("physical-note").style.display = "block";
+    }
+    const digitalItems = items?.filter(i => i.books?.pdf_url);
+    if (digitalItems && digitalItems.length) {
+      const downloads = document.createElement("div");
+      downloads.style.cssText = "max-width:440px;margin:1.5rem auto 0";
+      downloads.innerHTML = `<div class="card"><div class="card-header"><p class="card-title"><i class="ti ti-download"></i> Download Your Books</p></div>${digitalItems.map(i=>`<a href="${i.books.pdf_url}" download class="btn btn-primary btn-full" style="margin-bottom:0.5rem"><i class="ti ti-file-download"></i> Download: ${i.books.title}</a>`).join("")}</div>`;
+      document.getElementById("order-actions").parentNode.insertBefore(downloads, document.getElementById("order-actions").nextSibling);
+    }
+  }
+}
+</script>
+</body>
+</html>

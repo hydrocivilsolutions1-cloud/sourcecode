@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Upload Book — BookHive</title>
+  <link rel="stylesheet" href="/src/style.css"/>
+</head>
+<body>
+<div id="main-navbar"></div>
+<div class="welcome-banner" style="padding:1.5rem 0"><div class="container"><h1>Upload a Book</h1></div></div>
+<div class="layout-with-sidebar">
+  <nav class="sidebar">
+    <a href="/seller/dashboard.html" class="sidebar-link"><i class="ti ti-layout-dashboard"></i> Overview</a>
+    <a href="/seller/listings.html" class="sidebar-link"><i class="ti ti-books"></i> My Books</a>
+    <a href="/seller/upload.html" class="sidebar-link active"><i class="ti ti-upload"></i> Upload Book</a>
+    <a href="/seller/orders.html" class="sidebar-link"><i class="ti ti-package"></i> Orders</a>
+    <a href="/seller/earnings.html" class="sidebar-link"><i class="ti ti-coin"></i> Earnings</a>
+    <div style="margin-top:auto;padding-top:1rem"><button class="sidebar-link" onclick="window.signOutNow()" style="width:100%;text-align:left"><i class="ti ti-logout"></i> Sign Out</button></div>
+  </nav>
+  <main class="main-content">
+    <div id="upload-error" style="display:none" class="auth-error show" id="upload-err"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;align-items:start">
+      <div class="card">
+        <div class="card-header"><p class="card-title">Book Details</p></div>
+        <div class="form-group"><label class="form-label">Book Title *</label><input id="u-title" class="form-input" placeholder="Enter book title"/></div>
+        <div class="form-group"><label class="form-label">Author *</label><input id="u-author" class="form-input" placeholder="Author name"/></div>
+        <div class="form-group"><label class="form-label">ISBN (optional)</label><input id="u-isbn" class="form-input" placeholder="ISBN number"/></div>
+        <div class="form-group">
+          <label class="form-label">Category *</label>
+          <select id="u-cat" class="form-select">
+            <option value="">Select category…</option>
+            <option value="fiction">Fiction</option>
+            <option value="nonfiction">Non-Fiction</option>
+            <option value="academic">Academic</option>
+            <option value="children">Children</option>
+            <option value="business">Business</option>
+            <option value="religion">Religion</option>
+            <option value="science">Science</option>
+            <option value="history">History</option>
+            <option value="other">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Format *</label>
+          <select id="u-format" class="form-select">
+            <option value="digital">Digital (PDF/eBook)</option>
+            <option value="physical">Physical (Printed)</option>
+            <option value="both">Both Digital and Physical</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Price (MWK) *</label><input id="u-price" type="number" class="form-input" placeholder="e.g. 2500" min="0"/></div>
+        <div class="form-group"><label class="form-label">Description *</label><textarea id="u-desc" class="form-textarea" rows="4" placeholder="Describe the book…"></textarea></div>
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:1.25rem">
+          <div class="card-header"><p class="card-title">Cover Image</p></div>
+          <div class="form-group"><label class="form-label">Cover Image URL</label><input id="u-cover" class="form-input" placeholder="https://…" oninput="previewCover()"/></div>
+          <div id="cover-preview" style="text-align:center;margin-top:0.5rem">
+            <img id="cover-img" style="max-height:200px;border-radius:12px;display:none" alt="Cover preview"/>
+          </div>
+        </div>
+        <div class="card" style="margin-bottom:1.25rem">
+          <div class="card-header"><p class="card-title">Digital Files (optional)</p></div>
+          <div class="form-group"><label class="form-label">PDF/eBook URL</label><input id="u-pdf" class="form-input" placeholder="https://… (link to PDF)"/></div>
+          <div class="form-group"><label class="form-label">Preview URL</label><input id="u-preview" class="form-input" placeholder="https://… (sample pages PDF)"/></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><p class="card-title">Submit</p></div>
+          <p style="font-size:0.88rem;color:var(--gray-500);margin-bottom:1.25rem">Books are reviewed before being published. You'll be notified once approved. Platform commission: 10%.</p>
+          <button class="btn btn-primary btn-full btn-lg" onclick="submitBook()" id="upload-btn">
+            <i class="ti ti-upload"></i> Submit for Review
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="main-footer"></div>
+<div id="bottom-nav"></div>
+<script type="module">
+import { renderNavbar, renderFooter, renderBottomNav } from "/src/js/navbar.js";
+import { supabase } from "/src/js/supabase.js";
+import { requireAuth, getUserSafe } from "/src/js/auth.js";
+import { showToast } from "/src/js/cart.js";
+
+renderNavbar(); renderFooter(); renderBottomNav();
+const session = await requireAuth();
+const user = await getUserSafe("seller");
+if (!user || (user.role !== "seller" && user.role !== "admin")) { window.location.href = "/dashboard.html"; }
+
+window.previewCover = () => {
+  const url = document.getElementById("u-cover").value;
+  const img = document.getElementById("cover-img");
+  img.src = url; img.style.display = url ? "inline-block" : "none";
+};
+
+window.submitBook = async () => {
+  const title = document.getElementById("u-title").value.trim();
+  const author = document.getElementById("u-author").value.trim();
+  const price = parseFloat(document.getElementById("u-price").value)||0;
+  const desc = document.getElementById("u-desc").value.trim();
+  const format = document.getElementById("u-format").value;
+  if (!title || !author || !desc) { showToast("Please fill in all required fields","error"); return; }
+  const btn = document.getElementById("upload-btn");
+  btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader"></i> Submitting…';
+
+  // Get category_id from slug
+  const catSlug = document.getElementById("u-cat").value;
+  let catId = null;
+  if (catSlug) {
+    const { data: cat } = await supabase.from("categories").select("id").eq("slug",catSlug).single();
+    catId = cat?.id || null;
+  }
+
+  const { error } = await supabase.from("books").insert({
+    seller_id: user.id, title, author, isbn: document.getElementById("u-isbn").value||null,
+    category_id: catId, format, price, description: desc,
+    cover_url: document.getElementById("u-cover").value||null,
+    pdf_url: document.getElementById("u-pdf").value||null,
+    preview_url: document.getElementById("u-preview").value||null,
+    status: "pending"
+  });
+  if (error) { showToast("Error: "+error.message,"error"); btn.disabled=false; btn.innerHTML='<i class="ti ti-upload"></i> Submit for Review'; }
+  else { showToast("Book submitted for review!","success"); setTimeout(()=>window.location.href="/seller/listings.html",1500); }
+};
+</script>
+</body>
+</html>
